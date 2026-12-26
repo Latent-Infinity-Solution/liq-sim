@@ -1,7 +1,9 @@
 """Bracket order handling (stop-loss / take-profit with OCO)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
+from uuid import UUID, uuid4
 
 from liq.core import OrderRequest, OrderSide, OrderType
 
@@ -15,7 +17,12 @@ class BracketState:
     parent_id: str
 
 
-def create_brackets(entry_fill_price: Decimal, entry_order: OrderRequest) -> BracketState:
+def create_brackets(
+    entry_fill_price: Decimal,
+    entry_order: OrderRequest,
+    *,
+    order_id_factory: Callable[[], UUID] | None = None,
+) -> BracketState:
     """Create contingent stop-loss / take-profit orders if configured on the entry."""
     sl_price = None
     tp_price = None
@@ -26,6 +33,7 @@ def create_brackets(entry_fill_price: Decimal, entry_order: OrderRequest) -> Bra
     take_profit = None
     if sl_price is not None:
         stop_loss = OrderRequest(
+            client_order_id=order_id_factory() if order_id_factory else uuid4(),
             symbol=entry_order.symbol,
             side=OrderSide.SELL if entry_order.side == OrderSide.BUY else OrderSide.BUY,
             order_type=OrderType.STOP,
@@ -36,6 +44,7 @@ def create_brackets(entry_fill_price: Decimal, entry_order: OrderRequest) -> Bra
         )
     if tp_price is not None:
         take_profit = OrderRequest(
+            client_order_id=order_id_factory() if order_id_factory else uuid4(),
             symbol=entry_order.symbol,
             side=OrderSide.SELL if entry_order.side == OrderSide.BUY else OrderSide.BUY,
             order_type=OrderType.LIMIT,

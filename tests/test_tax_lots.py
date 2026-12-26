@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -53,6 +53,20 @@ def test_hifo_harvests_highest_basis_lot_first() -> None:
     # 30-day window, so the selected loss carries into its basis.
     assert report.realizations[0].disallowed_loss == Decimal("100")
     assert report.open_lots[0].basis_per_share == Decimal("110")
+
+
+def test_lot_dates_use_utc_when_fill_offsets_cross_midnight() -> None:
+    ledger = TaxLotLedger(wash_sale_accounts={"taxable"})
+    buy = _fill(1, side="buy", quantity="1", price="100", day=1)
+    sell = _fill(2, side="sell", quantity="1", price="110", day=3)
+    buy_data = buy.model_dump()
+    sell_data = sell.model_dump()
+    buy_data["timestamp"] = datetime(2024, 1, 1, 20, tzinfo=timezone(-timedelta(hours=5)))
+    sell_data["timestamp"] = datetime(2024, 1, 4, 4, tzinfo=timezone(timedelta(hours=5)))
+    ledger.apply(AccountFill(account="taxable", fill=Fill.model_validate(buy_data)))
+    assert ledger.finalize().open_lots[0].open_date == date(2024, 1, 2)
+    ledger.apply(AccountFill(account="taxable", fill=Fill.model_validate(sell_data)))
+    assert ledger.finalize().realizations[0].sale_date == date(2024, 1, 3)
 
 
 def test_long_term_gain_is_selected_before_short_term_gain() -> None:

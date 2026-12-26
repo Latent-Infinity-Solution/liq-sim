@@ -4,7 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from liq.sim.execution import FillPolicy
 
@@ -90,6 +90,30 @@ class RiskCapsConfig(BaseModel):
             return v
         if v <= 0:
             raise ValueError("integer limits must be > 0")
+        return v
+
+
+class ParticipationConfig(BaseModel):
+    """Opt-in volume participation: each bar offers ``rate * volume`` shares per symbol."""
+
+    model_config = ConfigDict(frozen=True, strict=True)
+
+    rate: Decimal
+    lot: Decimal = Decimal("1")
+    zero_volume: Literal["no_fill"] = "no_fill"
+
+    @field_validator("rate")
+    @classmethod
+    def validate_rate(cls, v: Decimal) -> Decimal:
+        if not v.is_finite() or not 0 < v <= 1:
+            raise ValueError("rate must be finite and in (0, 1]")
+        return v
+
+    @field_validator("lot")
+    @classmethod
+    def validate_lot(cls, v: Decimal) -> Decimal:
+        if not v.is_finite() or v <= 0:
+            raise ValueError("lot must be finite and > 0")
         return v
 
 

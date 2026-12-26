@@ -93,6 +93,8 @@ def test_checkpoint_hash_validation(tmp_path: Path) -> None:
         daily_start_equity=sim.daily_start_equity,
         kill_switch_engaged=False,
         active_brackets=[],
+        trades_today=sim.trades_today,
+        starting_equity=sim.starting_equity,
     )
     path = tmp_path / "chk.pkl"
     chk.save(path)

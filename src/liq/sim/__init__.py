@@ -27,10 +27,40 @@ __all__ = [
     "pnl_trace",
     "build_trace_payload",
     "tail_stability_violations",
+    "AllocatedIdentity",
+    "ContinuationContext",
+    "ContinuationCursor",
+    "ContinuationError",
+    "ExecutionEvent",
+    "ExecutionProfile",
+    "ExecutionSlice",
+    "InputFillIdentity",
+    "NativeStepDelta",
+    "OutstandingOrder",
+    "PendingOrder",
+    "RetiredOrder",
+    "SimulatorContinuation",
+    "SimulatorSession",
 ]
 
 from liq.sim.checkpoint import CheckpointFormatError, SimulationCheckpoint
 from liq.sim.config import ProviderConfig, SimulatorConfig
+from liq.sim.continuation import (
+    AllocatedIdentity,
+    ContinuationContext,
+    ContinuationCursor,
+    ContinuationError,
+    ExecutionEvent,
+    ExecutionProfile,
+    ExecutionSlice,
+    InputFillIdentity,
+    NativeStepDelta,
+    OutstandingOrder,
+    PendingOrder,
+    RetiredOrder,
+    SimulatorContinuation,
+    SimulatorSession,
+)
 from liq.sim.exceptions import LookAheadBiasError
 from liq.sim.execution import match_order
 from liq.sim.fx_eval import (

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from liq.core import Bar, Fill, OrderRequest, OrderSide, OrderType
 
@@ -72,30 +73,38 @@ def match_order(
     provider: str = "mock",
     timestamp: datetime | None = None,
     fill_policy: FillPolicy = FillPolicy.TOUCH,
+    fill_id_factory: Callable[[], UUID] | None = None,
+    max_fill_quantity: Decimal | None = None,
 ) -> Fill | None:
     """Match a single order against a bar and return a Fill or None if unfilled.
 
     ``fill_policy`` controls limit fills: TOUCH (default) fills on reach; the
     opt-in TRADED_THROUGH requires price to penetrate the limit.
+
+    ``max_fill_quantity`` (default None = whole order) caps the filled quantity;
+    a cap below the order quantity yields ``is_partial=True`` and a zero cap no fill.
     """
     ts = timestamp or bar.timestamp
+    qty = order.quantity if max_fill_quantity is None else min(order.quantity, max_fill_quantity)
+    if qty <= 0 and max_fill_quantity is not None:
+        return None
 
     # Helper to build Fill
-    def _fill(price: Decimal, is_partial: bool = False) -> Fill:
+    def _fill(price: Decimal) -> Fill:
         slip_value = slippage if slippage is not None else Decimal("0")
         return Fill(
-            fill_id=uuid4(),
+            fill_id=fill_id_factory() if fill_id_factory else uuid4(),
             client_order_id=order.client_order_id,
             symbol=order.symbol,
             side=order.side,
-            quantity=order.quantity,
+            quantity=qty,
             price=price,
             commission=commission,
             slippage=slip_value,
             realized_pnl=None,
             timestamp=ts,
             provider=provider,
-            is_partial=is_partial,
+            is_partial=qty < order.quantity,
         )
 
     # STOP_LIMIT handling: convert to limit if triggered

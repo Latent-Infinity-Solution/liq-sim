@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -20,7 +21,7 @@ from liq.sim.config import ProviderConfig, SimulatorConfig
 logger = logging.getLogger(__name__)
 
 # Schema version for checkpoint format migrations
-CHECKPOINT_SCHEMA_VERSION = 1
+CHECKPOINT_SCHEMA_VERSION = 2
 
 
 class CheckpointFormatError(Exception):
@@ -44,6 +45,8 @@ class SimulationCheckpoint:
     kill_switch_engaged: bool
     active_brackets: list[BracketState]
     random_state: tuple[Any, ...]
+    trades_today: int
+    starting_equity: Decimal
     schema_version: int = CHECKPOINT_SCHEMA_VERSION
 
     def save(self, path: Path) -> None:
@@ -100,14 +103,21 @@ class SimulationCheckpoint:
                 )
 
             # Validate schema version
-            schema_version = data.get("schema_version", 0)
-            if schema_version > CHECKPOINT_SCHEMA_VERSION:
+            schema_version = data.get("schema_version")
+            if type(schema_version) is not int or schema_version != CHECKPOINT_SCHEMA_VERSION:
                 raise CheckpointFormatError(
-                    f"Checkpoint schema version {schema_version} is newer than supported "
-                    f"version {CHECKPOINT_SCHEMA_VERSION}. Please upgrade liq-sim."
+                    f"Unsupported checkpoint schema {schema_version!r}; expected "
+                    f"schema {CHECKPOINT_SCHEMA_VERSION}. Please restart from original inputs "
+                    "to create a complete checkpoint."
                 )
 
-            chk = _dict_to_checkpoint(data)
+            try:
+                chk = _dict_to_checkpoint(data)
+            except (KeyError, TypeError, ValueError) as e:
+                raise CheckpointFormatError(
+                    "Checkpoint has missing or invalid required continuation fields. "
+                    "Please restart from original inputs."
+                ) from e
 
         except msgspec.DecodeError as e:
             raise CheckpointFormatError(f"Failed to decode checkpoint file '{path}': {e}") from e
@@ -154,19 +164,23 @@ def create_checkpoint(
     daily_start_equity: Decimal,
     kill_switch_engaged: bool,
     active_brackets: list[BracketState],
+    trades_today: int,
+    starting_equity: Decimal,
 ) -> SimulationCheckpoint:
     """Build a checkpoint capturing simulator runtime state and RNG."""
     return SimulationCheckpoint(
         backtest_id=backtest_id,
         config_hash=config_hash,
-        provider_config=provider_config,
-        simulator_config=simulator_config,
-        account_state=account_state,
+        provider_config=deepcopy(provider_config),
+        simulator_config=deepcopy(simulator_config),
+        account_state=deepcopy(account_state),
         current_day=current_day,
         peak_equity=peak_equity,
         daily_start_equity=daily_start_equity,
         kill_switch_engaged=kill_switch_engaged,
-        active_brackets=active_brackets,
+        active_brackets=deepcopy(active_brackets),
+        trades_today=trades_today,
+        starting_equity=starting_equity,
         random_state=_get_random_state(),
         schema_version=CHECKPOINT_SCHEMA_VERSION,
     )
@@ -185,6 +199,8 @@ def _checkpoint_to_dict(chk: SimulationCheckpoint) -> dict[str, Any]:
         "peak_equity": str(chk.peak_equity),
         "daily_start_equity": str(chk.daily_start_equity),
         "kill_switch_engaged": chk.kill_switch_engaged,
+        "trades_today": chk.trades_today,
+        "starting_equity": str(chk.starting_equity),
         "active_brackets": [_bracket_to_dict(b) for b in chk.active_brackets],
         "random_state": _random_state_to_serializable(chk.random_state),
     }
@@ -193,7 +209,7 @@ def _checkpoint_to_dict(chk: SimulationCheckpoint) -> dict[str, Any]:
 def _dict_to_checkpoint(data: dict[str, Any]) -> SimulationCheckpoint:
     """Restore checkpoint from dict."""
     return SimulationCheckpoint(
-        schema_version=data.get("schema_version", 1),
+        schema_version=data["schema_version"],
         backtest_id=data["backtest_id"],
         config_hash=data["config_hash"],
         provider_config=ProviderConfig(**data["provider_config"]),
@@ -203,6 +219,8 @@ def _dict_to_checkpoint(data: dict[str, Any]) -> SimulationCheckpoint:
         peak_equity=Decimal(data["peak_equity"]),
         daily_start_equity=Decimal(data["daily_start_equity"]),
         kill_switch_engaged=data["kill_switch_engaged"],
+        trades_today=data["trades_today"],
+        starting_equity=Decimal(data["starting_equity"]),
         active_brackets=[_dict_to_bracket(b) for b in data["active_brackets"]],
         random_state=_serializable_to_random_state(data["random_state"]),
     )
@@ -217,6 +235,7 @@ def _account_state_to_dict(state: AccountState) -> dict[str, Any]:
         "settlement_queue": [_settlement_entry_to_dict(e) for e in state.settlement_queue],
         "day_trades_remaining": state.day_trades_remaining,
         "account_currency": state.account_currency,
+        "last_swap_time": state.last_swap_time.isoformat() if state.last_swap_time else None,
     }
 
 
@@ -228,6 +247,9 @@ def _dict_to_account_state(data: dict[str, Any]) -> AccountState:
     state.settlement_queue = [_dict_to_settlement_entry(e) for e in data["settlement_queue"]]
     state.day_trades_remaining = data["day_trades_remaining"]
     state.account_currency = data["account_currency"]
+    state.last_swap_time = (
+        datetime.fromisoformat(data["last_swap_time"]) if data["last_swap_time"] else None
+    )
     return state
 
 
